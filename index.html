@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Neon Drift 3D: Overdrive</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #05050a;
+            font-family: monospace;
+            color: #00ffff;
+            user-select: none;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 20px;
+            text-shadow: 0 0 10px #00ffff;
+            pointer-events: none;
+        }
+        #combo {
+            font-size: 16px;
+            color: #ff00ff;
+            text-shadow: 0 0 10px #ff00ff;
+            margin-top: 5px;
+        }
+        #gameover {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            display: none;
+            text-shadow: 0 0 20px #ff00ff;
+        }
+        button {
+            background: transparent;
+            border: 2px solid #ff00ff;
+            color: #ff00ff;
+            padding: 10px 20px;
+            font-size: 18px;
+            cursor: pointer;
+            font-family: monospace;
+            box-shadow: 0 0 10px #ff00ff;
+            margin-top: 20px;
+        }
+        button:hover {
+            background: #ff00ff;
+            color: #05050a;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        SCORE: <span id="score">0</span>
+        <div id="combo">MULTIPLIER: x1</div>
+    </div>
+    <div id="gameover">
+        <h1>WIPED OUT</h1>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <button onclick="restartGame()">RESPAWN</button>
+    </div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        let scene, camera, renderer, player, clock;
+        let obstacles = [], collectibles = [], particles = [], trails = [];
+        let score = 0, speed = 0.9, isGameOver = false, multiplier = 1;
+        let lane = 0; 
+        const laneWidth = 3;
+
+        init();
+        animate();
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x05050a, 0.025);
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 4.5, 7);
+            camera.lookAt(0, 0, -5);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            const gridHelper = new THREE.GridHelper(300, 60, 0xff00ff, 0x00ffff);
+            gridHelper.position.y = -0.5;
+            scene.add(gridHelper);
+
+            const geometry = new THREE.ConeGeometry(0.8, 2, 4);
+            geometry.rotateX(Math.PI / 2);
+            const material = new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: true });
+            player = new THREE.Mesh(geometry, material);
+            player.position.y = 0.5;
+            scene.add(player);
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('keydown', onKeyDown);
+        }
+
+        function onKeyDown(e) {
+            if (isGameOver) return;
+            if ((e.key === 'ArrowLeft' || e.key === 'a') && lane > -1) {
+                lane--;
+            }
+            if ((e.key === 'ArrowRight' || e.key === 'd') && lane < 1) {
+                lane++;
+            }
+        }
+
+        function spawnObstacle() {
+            const types = ['box', 'pillar', 'gate'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            const lanes = [-laneWidth, 0, laneWidth];
+            const randomLane = lanes[Math.floor(Math.random() * lanes.length)];
+
+            let obstacle;
+            if (type === 'box') {
+                const geom = new THREE.BoxGeometry(2, 1, 1);
+                const mat = new THREE.MeshBasicMaterial({ color: 0xff0055, wireframe: true });
+                obstacle = new THREE.Mesh(geom, mat);
+                obstacle.position.set(randomLane, 0.5, -120);
+            } else if (type === 'pillar') {
+                const geom = new THREE.CylinderGeometry(0.5, 0.5, 3, 6);
+                const mat = new THREE.MeshBasicMaterial({ color: 0xff00ff, wireframe: true });
+                obstacle = new THREE.Mesh(geom, mat);
+                obstacle.position.set(randomLane, 1.5, -120);
+            } else {
+                const geom = new THREE.TorusGeometry(1.5, 0.2, 6, 12);
+                const mat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
+                obstacle = new THREE.Mesh(geom, mat);
+                obstacle.position.set(randomLane, 1.5, -120);
+                obstacle.isGate = true;
+            }
+
+            scene.add(obstacle);
+            obstacles.push(obstacle);
+        }
+
+        function spawnCollectible() {
+            const geom = new THREE.OctahedronGeometry(0.5);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x00ff88, wireframe: true });
+            const item = new THREE.Mesh(geom, mat);
+            
+            const lanes = [-laneWidth, 0, laneWidth];
+            const randomLane = lanes[Math.floor(Math.random() * lanes.length)];
+            item.position.set(randomLane, 0.8, -120);
+            
+            scene.add(item);
+            collectibles.push(item);
+        }
+
+        function spawnParticles(pos, colorHex) {
+            for (let i = 0; i < 25; i++) {
+                const geom = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+                const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+                const p = new THREE.Mesh(geom, mat);
+                p.position.copy(pos);
+                p.velocity = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.4,
+                    Math.random() * 0.4,
+                    (Math.random() - 0.5) * 0.4
+                );
+                scene.add(p);
+                particles.push(p);
+            }
+        }
+
+        function createTrail() {
+            if (isGameOver) return;
+            const geom = new THREE.ConeGeometry(0.7, 1.5, 4);
+            geom.rotateX(Math.PI / 2);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: true, transparent: true, opacity: 0.3 });
+            const trail = new THREE.Mesh(geom, mat);
+            trail.position.copy(player.position);
+            trail.rotation.copy(player.rotation);
+            scene.add(trail);
+            trails.push(trail);
+        }
+
+        function animate() {
+            if (isGameOver) return;
+
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            score += Math.floor(delta * 12 * multiplier);
+            speed += 0.0006;
+            document.getElementById('score').innerText = score;
+            document.getElementById('combo').innerText = 'MULTIPLIER: x' + multiplier;
+
+            const targetX = lane * laneWidth;
+            player.position.x += (targetX - player.position.x) * 0.25;
+            player.rotation.z = (targetX - player.position.x) * -0.12;
+
+            if (Math.random() < 0.04) {
+                createTrail();
+            }
+
+            if (Math.random() < 0.035 + (speed * 0.008)) {
+                spawnObstacle();
+            }
+
+            if (Math.random() < 0.02) {
+                spawnCollectible();
+            }
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].position.z += speed;
+                if (obstacles[i].geometry.type === 'TorusGeometry') {
+                    obstacles[i].rotation.z += 0.02;
+                }
+
+                if (Math.abs(obstacles[i].position.z - player.position.z) < 1.0 &&
+                    Math.abs(obstacles[i].position.x - player.position.x) < 1.0) {
+                    
+                    if (obstacles[i].isGate) {
+                        score += 250 * multiplier;
+                        multiplier++;
+                        spawnParticles(obstacles[i].position, 0xffff00);
+                        scene.remove(obstacles[i]);
+                        obstacles.splice(i, 1);
+                        continue;
+                    }
+
+                    isGameOver = true;
+                    spawnParticles(player.position, 0x00ffff);
+                    scene.remove(player);
+                    document.getElementById('finalScore').innerText = score;
+                    document.getElementById('gameover').style.display = 'block';
+                    return;
+                }
+
+                if (obstacles[i].position.z > 10) {
+                    scene.remove(obstacles[i]);
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            for (let i = collectibles.length - 1; i >= 0; i--) {
+                collectibles[i].position.z += speed;
+                collectibles[i].rotation.y += 0.05;
+
+                if (Math.abs(collectibles[i].position.z - player.position.z) < 1.0 &&
+                    Math.abs(collectibles[i].position.x - player.position.x) < 1.0) {
+                    score += 500 * multiplier;
+                    spawnParticles(collectibles[i].position, 0x00ff88);
+                    scene.remove(collectibles[i]);
+                    collectibles.splice(i, 1);
+                    continue;
+                }
+
+                if (collectibles[i].position.z > 10) {
+                    scene.remove(collectibles[i]);
+                    collectibles.splice(i, 1);
+                }
+            }
+
+            for (let i = trails.length - 1; i >= 0; i--) {
+                trails[i].scale.multiplyScalar(0.92);
+                trails[i].material.opacity -= 0.04;
+                if (trails[i].material.opacity <= 0) {
+                    scene.remove(trails[i]);
+                    trails.splice(i, 1);
+                }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].position.add(particles[i].velocity);
+                particles[i].scale.multiplyScalar(0.94);
+                if (particles[i].scale.x < 0.01) {
+                    scene.remove(particles[i]);
+                    particles.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function restartGame() {
+            isGameOver = false;
+            score = 0;
+            speed = 0.9;
+            lane = 0;
+            multiplier = 1;
+            document.getElementById('score').innerText = score;
+            document.getElementById('combo').innerText = 'MULTIPLIER: x' + multiplier;
+            document.getElementById('gameover').style.display = 'none';
+
+            obstacles.forEach(o => scene.remove(o));
+            obstacles = [];
+            collectibles.forEach(c => scene.remove(c));
+            collectibles = [];
+            particles.forEach(p => scene.remove(p));
+            particles = [];
+            trails.forEach(t => scene.remove(t));
+            trails = [];
+
+            scene.add(player);
+            clock.start();
+            animate();
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+    </script>
+</body>
+</html>
