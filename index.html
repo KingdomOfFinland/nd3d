@@ -76,7 +76,7 @@
     <script>
         let scene, camera, renderer, player, clock;
         let obstacles = [], collectibles = [], particles = [], trails = [];
-        let score = 0, speed = 0.9, isGameOver = false, isPaused = false, multiplier = 1;
+        let score = 0, scoreRemainder = 0, speed = 0.9, isGameOver = false, isPaused = false, multiplier = 1;
         let lane = 0;
         let bestScore = 0;
         try { bestScore = Number(localStorage.getItem('nd3d-best') || 0) || 0; } catch (e) {}
@@ -222,7 +222,9 @@
             requestAnimationFrame(animate);
 
             const delta = Math.min(clock.getDelta(), 0.05);
-            score += Math.floor(delta * 12 * multiplier);
+            scoreRemainder += delta * 12 * multiplier;
+            const earnedScore = Math.floor(scoreRemainder);
+            if (earnedScore > 0) { score += earnedScore; scoreRemainder -= earnedScore; }
             if (score > bestScore) {
                 bestScore = score;
                 document.getElementById('bestScore').innerText = bestScore;
@@ -326,6 +328,7 @@
             document.getElementById('pauseScreen').style.display = 'none';
             document.getElementById('pauseBtn').innerText = 'PAUSE';
             score = 0;
+            scoreRemainder = 0;
             speed = 0.9;
             lane = 0;
             multiplier = 1;
