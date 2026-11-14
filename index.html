@@ -20,12 +20,15 @@
             text-shadow: 0 0 10px #00ffff;
             pointer-events: none;
         }
-        #combo {
-            font-size: 16px;
-            color: #ff00ff;
-            text-shadow: 0 0 10px #ff00ff;
-            margin-top: 5px;
-        }
+        #combo { font-size: 16px; color: #ff00ff; text-shadow: 0 0 10px #ff00ff; margin-top: 5px; }
+        #best { margin-top: 5px; font-size: 13px; color: #00ff88; }
+        #pauseBtn { position: absolute; top: 18px; right: 20px; margin: 0; padding: 8px 13px; font-size: 14px; pointer-events: auto; }
+        #pauseScreen { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: rgba(5,5,10,.72); text-align: center; z-index: 5; }
+        #pauseScreen h1 { color: #00ffff; text-shadow: 0 0 18px #00ffff; }
+        #mobileControls { position: absolute; bottom: 22px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 22px; pointer-events: none; }
+        #mobileControls button { pointer-events: auto; width: 72px; height: 62px; margin: 0; padding: 0; font-size: 25px; background: rgba(5,5,10,.55); border-color: #00ffff; color: #00ffff; touch-action: manipulation; }
+        @media (hover: hover) and (pointer: fine) { #mobileControls { opacity: .35; } }
+        @media (max-width: 600px) { #ui { top: 14px; left: 14px; font-size: 16px; } #combo { font-size: 13px; } #pauseBtn { top: 12px; right: 12px; } }
         #gameover {
             position: absolute;
             top: 50%;
@@ -56,6 +59,13 @@
     <div id="ui">
         SCORE: <span id="score">0</span>
         <div id="combo">MULTIPLIER: x1</div>
+        <div id="best">BEST: <span id="bestScore">0</span></div>
+    </div>
+    <button id="pauseBtn" onclick="togglePause()">PAUSE</button>
+    <div id="pauseScreen"><h1>PAUSED</h1><p>press p or tap resume</p><button onclick="togglePause()">RESUME</button></div>
+    <div id="mobileControls">
+        <button aria-label="Move left" onclick="moveLane(-1)">◀</button>
+        <button aria-label="Move right" onclick="moveLane(1)">▶</button>
     </div>
     <div id="gameover">
         <h1>WIPED OUT</h1>
@@ -66,8 +76,11 @@
     <script>
         let scene, camera, renderer, player, clock;
         let obstacles = [], collectibles = [], particles = [], trails = [];
-        let score = 0, speed = 0.9, isGameOver = false, multiplier = 1;
-        let lane = 0; 
+        let score = 0, speed = 0.9, isGameOver = false, isPaused = false, multiplier = 1;
+        let lane = 0;
+        let bestScore = 0;
+        try { bestScore = Number(localStorage.getItem('nd3d-best') || 0) || 0; } catch (e) {}
+        document.getElementById('bestScore').innerText = bestScore; 
         const laneWidth = 3;
 
         init();
@@ -103,16 +116,35 @@
 
             window.addEventListener('resize', onWindowResize);
             window.addEventListener('keydown', onKeyDown);
+            let touchStartX = null;
+            renderer.domElement.addEventListener('pointerdown', (e) => { touchStartX = e.clientX; });
+            renderer.domElement.addEventListener('pointerup', (e) => {
+                if (touchStartX === null || isGameOver || isPaused) return;
+                const dx = e.clientX - touchStartX;
+                if (Math.abs(dx) > 28) moveLane(dx < 0 ? -1 : 1);
+                touchStartX = null;
+            });
+        }
+
+        function moveLane(direction) {
+            if (isGameOver || isPaused) return;
+            lane = Math.max(-1, Math.min(1, lane + direction));
+        }
+
+        function togglePause() {
+            if (isGameOver) return;
+            isPaused = !isPaused;
+            document.getElementById('pauseScreen').style.display = isPaused ? 'flex' : 'none';
+            document.getElementById('pauseBtn').innerText = isPaused ? 'RESUME' : 'PAUSE';
+            if (isPaused) clock.stop();
+            else { clock.start(); animate(); }
         }
 
         function onKeyDown(e) {
-            if (isGameOver) return;
-            if ((e.key === 'ArrowLeft' || e.key === 'a') && lane > -1) {
-                lane--;
-            }
-            if ((e.key === 'ArrowRight' || e.key === 'd') && lane < 1) {
-                lane++;
-            }
+            if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { togglePause(); return; }
+            if (isGameOver || isPaused) return;
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveLane(-1);
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveLane(1);
         }
 
         function spawnObstacle() {
@@ -186,36 +218,40 @@
         }
 
         function animate() {
-            if (isGameOver) return;
-
+            if (isGameOver || isPaused) return;
             requestAnimationFrame(animate);
 
-            const delta = clock.getDelta();
+            const delta = Math.min(clock.getDelta(), 0.05);
             score += Math.floor(delta * 12 * multiplier);
-            speed += 0.0006;
+            if (score > bestScore) {
+                bestScore = score;
+                document.getElementById('bestScore').innerText = bestScore;
+                try { localStorage.setItem('nd3d-best', bestScore); } catch (e) {}
+            }
+            speed += 0.0006 * delta * 60;
             document.getElementById('score').innerText = score;
             document.getElementById('combo').innerText = 'MULTIPLIER: x' + multiplier;
 
             const targetX = lane * laneWidth;
-            player.position.x += (targetX - player.position.x) * 0.25;
+            player.position.x += (targetX - player.position.x) * (1 - Math.exp(-15 * delta));
             player.rotation.z = (targetX - player.position.x) * -0.12;
 
-            if (Math.random() < 0.04) {
+            if (Math.random() < 1 - Math.exp(-2.4 * delta)) {
                 createTrail();
             }
 
-            if (Math.random() < 0.035 + (speed * 0.008)) {
+            if (Math.random() < 1 - Math.exp(-(2.1 + speed * 0.48) * delta)) {
                 spawnObstacle();
             }
 
-            if (Math.random() < 0.02) {
+            if (Math.random() < 1 - Math.exp(-1.2 * delta)) {
                 spawnCollectible();
             }
 
             for (let i = obstacles.length - 1; i >= 0; i--) {
-                obstacles[i].position.z += speed;
+                obstacles[i].position.z += speed * delta * 60;
                 if (obstacles[i].geometry.type === 'TorusGeometry') {
-                    obstacles[i].rotation.z += 0.02;
+                    obstacles[i].rotation.z += 1.2 * delta;
                 }
 
                 if (Math.abs(obstacles[i].position.z - player.position.z) < 1.0 &&
@@ -245,8 +281,8 @@
             }
 
             for (let i = collectibles.length - 1; i >= 0; i--) {
-                collectibles[i].position.z += speed;
-                collectibles[i].rotation.y += 0.05;
+                collectibles[i].position.z += speed * delta * 60;
+                collectibles[i].rotation.y += 3 * delta;
 
                 if (Math.abs(collectibles[i].position.z - player.position.z) < 1.0 &&
                     Math.abs(collectibles[i].position.x - player.position.x) < 1.0) {
@@ -264,8 +300,8 @@
             }
 
             for (let i = trails.length - 1; i >= 0; i--) {
-                trails[i].scale.multiplyScalar(0.92);
-                trails[i].material.opacity -= 0.04;
+                trails[i].scale.multiplyScalar(Math.pow(0.92, delta * 60));
+                trails[i].material.opacity -= 2.4 * delta;
                 if (trails[i].material.opacity <= 0) {
                     scene.remove(trails[i]);
                     trails.splice(i, 1);
@@ -273,8 +309,8 @@
             }
 
             for (let i = particles.length - 1; i >= 0; i--) {
-                particles[i].position.add(particles[i].velocity);
-                particles[i].scale.multiplyScalar(0.94);
+                particles[i].position.addScaledVector(particles[i].velocity, delta * 60);
+                particles[i].scale.multiplyScalar(Math.pow(0.94, delta * 60));
                 if (particles[i].scale.x < 0.01) {
                     scene.remove(particles[i]);
                     particles.splice(i, 1);
@@ -286,6 +322,9 @@
 
         function restartGame() {
             isGameOver = false;
+            isPaused = false;
+            document.getElementById('pauseScreen').style.display = 'none';
+            document.getElementById('pauseBtn').innerText = 'PAUSE';
             score = 0;
             speed = 0.9;
             lane = 0;
