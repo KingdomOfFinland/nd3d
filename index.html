@@ -226,7 +226,6 @@
             if (score > bestScore) {
                 bestScore = score;
                 document.getElementById('bestScore').innerText = bestScore;
-                try { localStorage.setItem('nd3d-best', bestScore); } catch (e) {}
             }
             speed += 0.0006 * delta * 60;
             document.getElementById('score').innerText = score;
@@ -270,6 +269,7 @@
                     spawnParticles(player.position, 0x00ffff);
                     scene.remove(player);
                     document.getElementById('finalScore').innerText = score;
+                    if (score >= bestScore) { try { localStorage.setItem('nd3d-best', bestScore); } catch (e) {} }
                     document.getElementById('gameover').style.display = 'block';
                     return;
                 }
